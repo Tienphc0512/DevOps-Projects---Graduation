@@ -1,0 +1,50 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: prisma-migrate
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      # This container waits for the DB port to be open before the main container starts
+      initContainers:
+        - name: wait-for-db
+          image: busybox:1.28
+          command: ['sh', '-c', "until nc -zv postgres.default.svc.cluster.local 5432; do echo 'Waiting for database...'; sleep 2; done;"]
+      containers:
+        - name: prisma-migrate
+          image: 192.168.100.112:5050/centsimple/centsimple/backend:latest
+          command: ["sh", "-c"]
+          args:
+            - |
+              echo ">>> Running Prisma migrate deploy"
+              cd /app
+              npx prisma migrate deploy
+          env:
+            - name: DATABASE_URL
+              value: "postgres://postgres:password123@postgres.default.svc.cluster.local:5432/centsimple"
+# apiVersion: batch/v1
+# kind: Job
+# metadata:
+#   name: prisma-migrate
+# spec:
+#   backoffLimit: 0     # FAIL là fail, không retry
+#   ttlSecondsAfterFinished: 3600  # TỰ XÓA SAU 1 PHÚT
+#   template:
+#     spec:
+#       restartPolicy: Never
+#       containers:
+#         - name: prisma-migrate
+#           image: 192.168.100.112:5050/centsimple/centsimple/backend:latest
+#           command: ["sh", "-c"]
+#           args:
+#             - |
+#               echo ">>> Running Prisma migrate deploy"
+#               cd /app
+#               npx prisma migrate deploy
+#           env:
+#             - name: DATABASE_URL
+#               value: "postgres://postgres:password123@postgres.default.svc.cluster.local:5432/centsimple"
+

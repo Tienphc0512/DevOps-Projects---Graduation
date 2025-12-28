@@ -1,0 +1,98 @@
+stages:
+  - build
+  - deploy
+
+variables:
+  IMAGE_TAG: "${CI_COMMIT_SHORT_SHA}"
+  CI_REGISTRY: "192.168.100.112:5050"
+  DOCKER_API_VERSION: "1.44"
+
+  BACKEND_IMAGE: "$CI_REGISTRY/centsimple/centsimple/backend:${IMAGE_TAG}"
+  FRONTEND_IMAGE: "$CI_REGISTRY/centsimple/centsimple/frontend:${IMAGE_TAG}"
+
+# -----------------------------------------------------
+# BUILD BACKEND
+# -----------------------------------------------------
+build_push_backend:
+  stage: build
+  tags: [dev]
+  image: docker:24
+  variables:
+    DOCKER_HOST: unix:///var/run/docker.sock
+  # script:
+  #   - docker info
+  #   - docker build -t "$BACKEND_IMAGE" ./backend
+  #   - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin $CI_REGISTRY
+  #   - docker push "$BACKEND_IMAGE"
+  script:
+    - docker info
+    - docker build -t "$BACKEND_IMAGE" backend/
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin $CI_REGISTRY
+    - docker push "$BACKEND_IMAGE"
+    - docker tag "$BACKEND_IMAGE" "$CI_REGISTRY_IMAGE/backend:latest"
+    - docker push "$CI_REGISTRY_IMAGE/backend:latest"
+
+# -----------------------------------------------------
+# BUILD FRONTEND
+# -----------------------------------------------------
+build_push_frontend:
+  stage: build
+  tags: [dev]
+  image: docker:24
+  variables:
+    DOCKER_HOST: unix:///var/run/docker.sock
+  script:
+    - docker info
+    - docker build -t "$FRONTEND_IMAGE" ./frontend
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin $CI_REGISTRY
+    - docker push "$FRONTEND_IMAGE"
+    - docker tag "$FRONTEND_IMAGE" "$CI_REGISTRY_IMAGE/frontend:latest"
+    - docker push "$CI_REGISTRY_IMAGE/frontend:latest"
+
+
+# -----------------------------------------------------
+# DEPLOY K8S
+# -----------------------------------------------------
+deploy_k8s:
+  stage: deploy
+  tags: [dev]
+  image:
+    name: bitnami/kubectl:latest
+    entrypoint: [""]
+  before_script:
+    - mkdir -p ~/.kube
+    # - echo "$KUBECONFIG_CONTENT" | base64 -d > ~/.kube/config
+    # - echo "== DEBUG RAW VARIABLE =="
+    # - echo "$KUBECONFIG_CONTENT" | hexdump -C | head -n 20
+    # - echo "== END =="
+    # - cp "$KUBECONFIG_CONTENT" ~/.kube/config
+    - echo "$KUBECONFIG_CONTENT" | base64 -d > ~/.kube/config
+    - chmod 600 ~/.kube/config
+    - kubectl config get-contexts
+    # - kubectl config use-context default || true
+    # - kubectl config set-context --current --namespace=default || true
+
+  script:
+    # 1. Apply infra (KHÔNG gồm migrate job)
+    - kubectl apply -f k8s/base/
+
+    # 2. Run prisma migrate (ONE-TIME)
+    - kubectl delete job prisma-migrate --ignore-not-found
+    - kubectl apply -f k8s/jobs/prisma-migrate-job.yaml
+
+
+    # 3. Deploy backend + frontend
+    - kubectl set image deployment/centsimple-backend backend="$BACKEND_IMAGE"
+    - kubectl set image deployment/centsimple-frontend frontend="$FRONTEND_IMAGE"
+
+    # 4. Wait rollout
+    - kubectl rollout status deployment/centsimple-backend
+    - kubectl rollout status deployment/centsimple-frontend
+
+  needs:
+    - build_push_backend
+    - build_push_frontend
+
+
+
+

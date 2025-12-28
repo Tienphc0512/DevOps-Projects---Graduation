@@ -1,0 +1,22 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: centsimple-frontend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: centsimple-frontend
+  template:
+    metadata:
+      labels:
+        app: centsimple-frontend
+    spec:
+      containers:
+        - name: frontend
+          image: 192.168.100.112:5050/centsimple/centsimple/frontend
+          ports:
+            - containerPort: 80  
+          env:
+            - name: VITE_API_BASE_URL
+              value: "http://192.168.100.28:30080"
